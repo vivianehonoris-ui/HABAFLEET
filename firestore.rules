@@ -1,0 +1,45 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function me() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function actif() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && me().actif == true;
+    }
+    function ecritures(role) {
+      return {
+        'medecin': ['patients','consultations','dossiers','rendezvous','chirurgies','hospitalisations','examens'],
+        'infirmier': ['patients','consultations','rendezvous','hospitalisations'],
+        'laborantin': ['examens'],
+        'pharmacien': ['medicaments','ventes','achats'],
+        'accueil': ['patients','rendezvous']
+      }.get(role, []);
+    }
+    function lectures(role) {
+      return {
+        'medecin': ['medicaments'],
+        'infirmier': ['dossiers','examens'],
+        'laborantin': ['patients'],
+        'pharmacien': ['patients']
+      }.get(role, []);
+    }
+    function donnees(col) {
+      return col in ['patients','consultations','dossiers','rendezvous','medicaments','ventes','achats','chirurgies','hospitalisations','examens','personnel'];
+    }
+
+    match /users/{uid} {
+      allow read: if request.auth != null && (request.auth.uid == uid || (actif() && me().role == 'admin'));
+      allow write: if actif() && me().role == 'admin';
+    }
+
+    match /{col}/{id} {
+      allow read: if donnees(col) && actif()
+        && (me().role == 'admin' || col in ecritures(me().role) || col in lectures(me().role));
+      allow write: if donnees(col) && actif()
+        && (me().role == 'admin' || col in ecritures(me().role));
+    }
+  }
+}
